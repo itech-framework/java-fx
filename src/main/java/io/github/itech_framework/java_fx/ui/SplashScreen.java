@@ -1,5 +1,7 @@
 package io.github.itech_framework.java_fx.ui;
 
+import io.github.itech_framework.java_fx.config.FxSettings;
+import io.github.itech_framework.java_fx.utils.FxResources;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
@@ -28,14 +30,10 @@ public class SplashScreen {
 		root.setStyle("-fx-padding: 20;");
 
 		Scene scene = new Scene(root, 400, 200);
-
+		FxResources.applyTheme(scene.getStylesheets());
+		scene.getRoot().getStyleClass().add("root");
 		if (darkMode) {
-			scene.getStylesheets().add(getClass().getResource("/static/css/root.css").toExternalForm());
-			scene.getRoot().getStyleClass().add("root");
-			scene.getRoot().getStyleClass().add("dark-mode");
-		} else {
-			scene.getStylesheets().add(getClass().getResource("/static/css/root.css").toExternalForm());
-			scene.getRoot().getStyleClass().add("root");
+			scene.getRoot().getStyleClass().add(FxSettings.get().theme().darkStyleClass());
 		}
 
 		stage.setScene(scene);
@@ -43,6 +41,7 @@ public class SplashScreen {
 
 	public void show() {
 		stage.show();
+		stage.centerOnScreen();
 	}
 
 	public void updateProgress(double progress) {

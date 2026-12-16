@@ -49,35 +49,35 @@ public final class StyleUtils {
      * Merges multiple style strings
      */
     public static String mergeStyles(String... styles) {
-        return Arrays.stream(styles)
-                .map(StyleUtils::parseStyleToMap)
-                .flatMap(map -> map.entrySet().stream())
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (oldVal, newVal) -> newVal))
-                .entrySet().stream()
-                .map(e -> e.getKey() + ": " + e.getValue())
-                .collect(Collectors.joining("; "));
+        Map<String, String> merged = new LinkedHashMap<>();
+        if (styles != null) {
+            for (String style : styles) {
+                merged.putAll(parseStyleToMap(style));
+            }
+        }
+        return joinStyles(merged);
     }
 
     private static Map<String, String> parseStyleToMap(String style) {
-        return Arrays.stream(style.split(";"))
-                .map(String::trim)
-                .filter(prop -> !prop.isEmpty())
-                .map(prop -> {
-                    int colonIndex = prop.indexOf(':');
-                    return colonIndex > 0
-                            ? new AbstractMap.SimpleEntry<>(
-                            prop.substring(0, colonIndex).trim(),
-                            prop.substring(colonIndex + 1).trim())
-                            : null;
-                })
-                .filter(Objects::nonNull)
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (oldVal, newVal) -> newVal));
+        Map<String, String> map = new LinkedHashMap<>();
+        if (style == null || style.isBlank()) {
+            return map;
+        }
+        for (String prop : style.split(";")) {
+            String trimmed = prop.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            int colonIndex = trimmed.indexOf(':');
+            if (colonIndex > 0) {
+                String key = trimmed.substring(0, colonIndex).trim();
+                String value = trimmed.substring(colonIndex + 1).trim();
+                if (!key.isEmpty()) {
+                    map.put(key, value);
+                }
+            }
+        }
+        return map;
     }
 
     private static String joinStyles(Map<String, String> styleMap) {

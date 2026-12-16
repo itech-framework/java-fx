@@ -607,19 +607,23 @@
     -fx-background-color: derive(-fx-primary-dark, -10%);
 }
 
-.alert-error .alert-icon {
+.alert-error .alert-icon,
+.alert-error .alert-icon .svg-icon-path {
     -fx-fill: -fx-danger;
 }
 
-.alert-warning .alert-icon {
+.alert-warning .alert-icon,
+.alert-warning .alert-icon .svg-icon-path {
     -fx-fill: -fx-warning;
 }
 
-.alert-info .alert-icon {
+.alert-info .alert-icon,
+.alert-info .alert-icon .svg-icon-path {
     -fx-fill: -fx-info;
 }
 
-.alert-success .alert-icon {
+.alert-success .alert-icon,
+.alert-success .alert-icon .svg-icon-path {
     -fx-fill: -fx-success;
 }
 

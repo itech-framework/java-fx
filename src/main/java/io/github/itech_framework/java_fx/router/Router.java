@@ -367,11 +367,11 @@ public class Router {
     }
 
     private void show(NavigationState state) {
-        updateSceneRoot(state.root());
-        applyTransition(state.contentRoot(), state.route());
         currentArguments = state.arguments();
         currentRoot = state.root();
         currentRoute = state.route();
+        updateSceneRoot(state.root());
+        applyTransition(state.contentRoot(), state.route());
     }
 
     private void applyTransition(Parent root, Route route) {
@@ -380,7 +380,7 @@ public class Router {
             return;
         }
         if (primaryStage.isShowing()) {
-            Platform.runLater(() -> playTransition(root, effect));
+            playTransition(root, route, effect);
             return;
         }
         primaryStage.showingProperty().addListener(new ChangeListener<Boolean>() {
@@ -388,14 +388,14 @@ public class Router {
             public void changed(ObservableValue<? extends Boolean> observable, Boolean oldValue, Boolean showing) {
                 if (showing) {
                     primaryStage.showingProperty().removeListener(this);
-                    Platform.runLater(() -> playTransition(root, effect));
+                    Platform.runLater(() -> playTransition(root, route, effect));
                 }
             }
         });
     }
 
-    private void playTransition(Parent root, TransitionEffect effect) {
-        if (root.getScene() == null) {
+    private void playTransition(Parent root, Route route, TransitionEffect effect) {
+        if (root.getScene() == null || root.getScene() != primaryStage.getScene() || currentRoute != route) {
             return;
         }
         root.applyCss();

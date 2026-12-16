@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import io.github.itech_framework.java_fx.config.FxSettings;
 import io.github.itech_framework.java_fx.utils.FxThread;
 import io.github.itech_framework.java_fx.utils.node.ClickGuard;
 import io.github.itech_framework.java_fx.utils.node.StyleUtils;
@@ -29,7 +30,7 @@ public class ModalDialog extends AbstractFxDialog {
     }
 
     private ModalDialog(Stage owner) {
-    	super(owner, 10);
+        super(owner, FxSettings.get().dialog().blurRadius());
         container.setPadding(new Insets(20));
         container.getStyleClass().add("alert-container");
         buttonContainer.setAlignment(Pos.CENTER_RIGHT);
@@ -65,6 +66,9 @@ public class ModalDialog extends AbstractFxDialog {
         private final List<String> stylesheets = new ArrayList<>();
         private Stage owner;
         private ModalDialog dialog;
+        private Boolean animated;
+        private Double blurRadius;
+        private Boolean closeOnEscape;
 
         public ModalDialogBuilder addContent(Node node) {
             contentNodes.add(node);
@@ -123,9 +127,34 @@ public class ModalDialog extends AbstractFxDialog {
             return this;
         }
 
+        public ModalDialogBuilder animated(boolean animated) {
+            this.animated = animated;
+            return this;
+        }
+
+        public ModalDialogBuilder blurRadius(double blurRadius) {
+            this.blurRadius = blurRadius;
+            return this;
+        }
+
+        public ModalDialogBuilder closeOnEscape(boolean closeOnEscape) {
+            this.closeOnEscape = closeOnEscape;
+            return this;
+        }
+
         public ModalDialog build() {
-            ModalDialog created = FxThread.call(() -> {
+            return FxThread.call(() -> {
                 ModalDialog d = new ModalDialog(owner);
+                this.dialog = d;
+                if (animated != null) {
+                    d.setAnimated(animated);
+                }
+                if (blurRadius != null) {
+                    d.setBlurRadius(blurRadius);
+                }
+                if (closeOnEscape != null) {
+                    d.setCloseOnEscape(closeOnEscape);
+                }
                 d.container.getChildren().addAll(contentNodes);
                 if (!buttons.isEmpty()) {
                     d.buttonContainer.getChildren().addAll(buttons);
@@ -137,8 +166,6 @@ public class ModalDialog extends AbstractFxDialog {
                 d.applyStylesheets(stylesheets);
                 return d;
             });
-            this.dialog = created;
-            return created;
         }
 
         private void closeDialog() {

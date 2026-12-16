@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.github.itech_framework.java_fx.config.FxSettings;
 import io.github.itech_framework.java_fx.utils.FxThread;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -23,13 +24,9 @@ public class LoadingDialog extends AbstractFxDialog {
     private Label progressTextLabel;
 
     private LoadingDialog(Stage owner) {
-    	super(owner, 8);
-    	setCloseOnEscape(false);
-    	configureShadow(10, 0.15, 0.05);
-    	configureAnimation(0.9, 0);
-    	dialogStage.setResizable(false);
-        configureShadow(10, 0.15, 0.05);
-        configureAnimation(0.9, 0);
+        super(owner, Math.min(8, FxSettings.get().dialog().blurRadius()));
+        setCloseOnEscape(false);
+        configureAnimation(0.94, 0);
         dialogStage.setResizable(false);
 
         progressIndicator.setMaxSize(60, 60);
@@ -114,8 +111,11 @@ public class LoadingDialog extends AbstractFxDialog {
         private String message = "Loading...";
         private ProgressType progressType = ProgressType.INDETERMINATE;
         private final List<String> customFonts = new ArrayList<>();
+        private final List<String> stylesheets = new ArrayList<>();
         private boolean showProgressText;
         private double size = 60.0;
+        private Boolean animated;
+        private Double blurRadius;
 
         public LoadingDialogBuilder owner(Stage owner) {
             this.owner = owner;
@@ -143,6 +143,17 @@ public class LoadingDialog extends AbstractFxDialog {
             return this;
         }
 
+        public LoadingDialogBuilder stylesheets(String... stylesheets) {
+            if (stylesheets != null) {
+                for (String ss : stylesheets) {
+                    if (!this.stylesheets.contains(ss)) {
+                        this.stylesheets.add(ss);
+                    }
+                }
+            }
+            return this;
+        }
+
         public LoadingDialogBuilder showProgressText(boolean showProgressText) {
             this.showProgressText = showProgressText;
             return this;
@@ -153,9 +164,25 @@ public class LoadingDialog extends AbstractFxDialog {
             return this;
         }
 
+        public LoadingDialogBuilder animated(boolean animated) {
+            this.animated = animated;
+            return this;
+        }
+
+        public LoadingDialogBuilder blurRadius(double blurRadius) {
+            this.blurRadius = blurRadius;
+            return this;
+        }
+
         public LoadingDialog build() {
             return FxThread.call(() -> {
                 LoadingDialog dialog = new LoadingDialog(owner);
+                if (animated != null) {
+                    dialog.setAnimated(animated);
+                }
+                if (blurRadius != null) {
+                    dialog.setBlurRadius(blurRadius);
+                }
                 dialog.messageLabel.setText(message);
 
                 if (progressType == ProgressType.DETERMINATE) {
@@ -173,6 +200,7 @@ public class LoadingDialog extends AbstractFxDialog {
                     dialog.container.getChildren().add(text);
                 }
 
+                dialog.applyStylesheets(stylesheets);
                 dialog.applyFonts(customFonts);
                 return dialog;
             });

@@ -21,6 +21,7 @@ public final class SmoothScroll {
 
     private static final String STATE_KEY = SmoothScroll.class.getName() + ".state";
     private static final String EXCLUDE_KEY = SmoothScroll.class.getName() + ".exclude";
+    private static final String ATTACHED_KEY = SmoothScroll.class.getName() + ".attached";
     private static final double EPS = 1e-6;
     private static final double SAME_VALUE = 1e-9;
     private static final int MAX_CACHE_SIZE = 4096;
@@ -100,6 +101,9 @@ public final class SmoothScroll {
     }
 
     private static void attach(Window window) {
+        if (window.getProperties().putIfAbsent(ATTACHED_KEY, Boolean.TRUE) != null) {
+            return;
+        }
         window.sceneProperty().addListener((obs, oldScene, newScene) -> {
             if (oldScene != null) {
                 oldScene.removeEventFilter(ScrollEvent.SCROLL, FILTER);
@@ -117,7 +121,7 @@ public final class SmoothScroll {
     }
 
     private static void onScroll(ScrollEvent event) {
-        if (!enabled || event.isConsumed() || event.isControlDown() || event.isInertia()
+        if (!enabled || event.isConsumed() || event.isControlDown() || event.isShortcutDown() || event.isInertia()
                 || event.isDirect() || event.getTouchCount() > 0) {
             return;
         }

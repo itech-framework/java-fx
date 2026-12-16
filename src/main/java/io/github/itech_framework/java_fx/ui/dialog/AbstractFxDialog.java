@@ -4,17 +4,21 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import io.github.itech_framework.core.utils.validator.CommonValidator;
+import io.github.itech_framework.java_fx.config.FxSettings;
 import io.github.itech_framework.java_fx.utils.FxResources;
 import io.github.itech_framework.java_fx.utils.FxTheme;
 import io.github.itech_framework.java_fx.utils.FxThread;
 import io.github.itech_framework.java_fx.utils.node.StyleUtils;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.TranslateTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.effect.DropShadow;
 import javafx.scene.input.KeyCode;
@@ -22,15 +26,17 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
 import javafx.stage.Modality;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.util.Duration;
 
 public abstract class AbstractFxDialog {
 
-    protected static final Duration ANIMATION_DURATION = Duration.millis(300);
+    protected static final Duration ANIMATION_DURATION = Duration.millis(180);
 
     private static final int MAX_SHOW_RETRIES = 3;
+    private static final double MIN_SHADOW_PADDING = 18;
 
     private enum State {
         NEW, SHOWING, SHOWN, CLOSING, CLOSED
@@ -40,21 +46,31 @@ public abstract class AbstractFxDialog {
     protected final StackPane rootPane = new StackPane();
 
     private final Stage owner;
-    private final double blurRadius;
     private final DropShadow shadow = new DropShadow();
     private final CompletableFuture<Void> closedFuture = new CompletableFuture<>();
 
     private OwnerEffectGuard guard = OwnerEffectGuard.none();
+    private Animation activeAnimation;
     private volatile State state = State.NEW;
     private boolean closeRequested;
     private boolean closeOnEscape = true;
     private int showRetries;
-    private double fromScale = 0.95;
-    private double slideY = 20;
+    private double blurRadius;
+    private boolean animated;
+    private Duration animationDuration;
+    private double fromScale;
+    private double slideY;
+    private boolean inheritOwnerTheme;
 
     protected AbstractFxDialog(Stage owner, double blurRadius) {
+        FxSettings.Dialog defaults = FxSettings.get().dialog();
         this.owner = owner;
-        this.blurRadius = blurRadius;
+        this.blurRadius = defaults.blur() ? Math.max(0, blurRadius) : 0;
+        this.animated = defaults.animated();
+        this.animationDuration = Duration.millis(defaults.animationMillis());
+        this.fromScale = defaults.fromScale();
+        this.slideY = defaults.slideY();
+        this.inheritOwnerTheme = defaults.inheritOwnerTheme();
 
         dialogStage.initModality(Modality.APPLICATION_MODAL);
         dialogStage.initStyle(StageStyle.TRANSPARENT);
@@ -63,10 +79,7 @@ public abstract class AbstractFxDialog {
         }
 
         rootPane.getStyleClass().add("dialog-root");
-        rootPane.setPadding(new Insets(15));
-
-        configureShadow(15, 0.2, 0.1);
-        rootPane.setEffect(shadow);
+        updateRootPadding();
 
         Scene scene = new Scene(rootPane);
         scene.setFill(Color.TRANSPARENT);
@@ -77,6 +90,9 @@ public abstract class AbstractFxDialog {
             }
         });
         FxResources.applyTheme(scene.getStylesheets());
+        if (inheritOwnerTheme) {
+            mirrorOwnerStylesheets(scene.getStylesheets());
+        }
         dialogStage.setScene(scene);
 
         applyDarkModeStyle();
@@ -91,18 +107,43 @@ public abstract class AbstractFxDialog {
     }
 
     protected final void configureShadow(double radius, double opacity, double spread) {
+        if (radius <= 0 || opacity <= 0) {
+            rootPane.setEffect(null);
+            return;
+        }
         shadow.setColor(Color.gray(0, opacity));
         shadow.setRadius(radius);
         shadow.setSpread(spread);
+        rootPane.setEffect(shadow);
     }
 
     protected final void configureAnimation(double fromScale, double slideY) {
         this.fromScale = fromScale;
         this.slideY = slideY;
+        updateRootPadding();
+    }
+
+    protected final void setAnimated(boolean animated) {
+        this.animated = animated;
+        updateRootPadding();
+    }
+
+    protected final void setAnimationDuration(Duration duration) {
+        this.animationDuration = duration == null || duration.lessThan(Duration.ZERO)
+                ? Duration.ZERO
+                : duration;
+    }
+
+    protected final void setBlurRadius(double blurRadius) {
+        this.blurRadius = Math.max(0, blurRadius);
     }
 
     protected final void setCloseOnEscape(boolean closeOnEscape) {
         this.closeOnEscape = closeOnEscape;
+    }
+
+    public final Stage getStage() {
+        return dialogStage;
     }
 
     protected void beforeShow() {
@@ -153,6 +194,15 @@ public abstract class AbstractFxDialog {
         }
     }
 
+    private void updateRootPadding() {
+        double vertical = animated ? Math.max(MIN_SHADOW_PADDING, Math.ceil(Math.abs(slideY)) + 14) : MIN_SHADOW_PADDING;
+        rootPane.setPadding(new Insets(vertical, MIN_SHADOW_PADDING, vertical, MIN_SHADOW_PADDING));
+    }
+
+    private boolean shouldAnimate() {
+        return animated && animationDuration != null && animationDuration.greaterThan(Duration.ZERO);
+    }
+
     private void open(boolean wait) {
         if (state != State.NEW) {
             return;
@@ -160,9 +210,23 @@ public abstract class AbstractFxDialog {
         state = State.SHOWING;
         try {
             beforeShow();
+            applyDarkModeStyle();
             guard = OwnerEffectGuard.apply(owner, blurRadius, ownerFill());
-            rootPane.setOpacity(0);
+            if (shouldAnimate()) {
+                rootPane.setOpacity(0);
+                rootPane.setTranslateY(slideY);
+                rootPane.setScaleX(fromScale);
+                rootPane.setScaleY(fromScale);
+            } else {
+                rootPane.setOpacity(1);
+                rootPane.setTranslateY(0);
+                rootPane.setScaleX(1);
+                rootPane.setScaleY(1);
+            }
+            rootPane.applyCss();
+            rootPane.layout();
             dialogStage.sizeToScene();
+            centerOnOwner();
             if (wait) {
                 dialogStage.showAndWait();
             } else {
@@ -194,7 +258,16 @@ public abstract class AbstractFxDialog {
             return;
         }
         centerOnOwner();
-        transition(0, 1, slideY, 0, fromScale, 1).play();
+        if (!shouldAnimate()) {
+            rootPane.setOpacity(1);
+            rootPane.setTranslateY(0);
+            rootPane.setScaleX(1);
+            rootPane.setScaleY(1);
+            return;
+        }
+        stopActiveAnimation();
+        activeAnimation = transition(animationDuration, Interpolator.EASE_OUT, 0, 1, slideY, 0, fromScale, 1);
+        activeAnimation.play();
     }
 
     private void centerOnOwner() {
@@ -202,8 +275,39 @@ public abstract class AbstractFxDialog {
             dialogStage.centerOnScreen();
             return;
         }
-        dialogStage.setX(owner.getX() + (owner.getWidth() - dialogStage.getWidth()) / 2);
-        dialogStage.setY(owner.getY() + (owner.getHeight() - dialogStage.getHeight()) / 2);
+        double width = dialogStage.getWidth();
+        if (Double.isNaN(width) || width <= 0) {
+            width = rootPane.prefWidth(-1);
+        }
+        double height = dialogStage.getHeight();
+        if (Double.isNaN(height) || height <= 0) {
+            height = rootPane.prefHeight(width > 0 ? width : -1);
+        }
+        double x = owner.getX() + (owner.getWidth() - width) / 2;
+        double y = owner.getY() + (owner.getHeight() - height) / 2;
+        Rectangle2D screen = screenFor(owner).getVisualBounds();
+        if (width > 0 && screen.getWidth() >= width) {
+            x = Math.max(screen.getMinX(), Math.min(x, screen.getMaxX() - width));
+        }
+        if (height > 0 && screen.getHeight() >= height) {
+            y = Math.max(screen.getMinY(), Math.min(y, screen.getMaxY() - height));
+        }
+        dialogStage.setX(x);
+        dialogStage.setY(y);
+    }
+
+    private static Screen screenFor(Stage window) {
+        double cx = window.getX() + Math.max(0, window.getWidth()) / 2;
+        double cy = window.getY() + Math.max(0, window.getHeight()) / 2;
+        for (Screen screen : Screen.getScreens()) {
+            if (screen.getBounds().contains(cx, cy)) {
+                return screen;
+            }
+        }
+        List<Screen> overlapping = Screen.getScreensForRectangle(
+                window.getX(), window.getY(),
+                Math.max(1, window.getWidth()), Math.max(1, window.getHeight()));
+        return overlapping.isEmpty() ? Screen.getPrimary() : overlapping.get(0);
     }
 
     private void requestClose(boolean animate) {
@@ -219,6 +323,7 @@ public abstract class AbstractFxDialog {
             break;
         case CLOSING:
             if (!animate) {
+                stopActiveAnimation();
                 dialogStage.close();
             }
             break;
@@ -229,12 +334,26 @@ public abstract class AbstractFxDialog {
 
     private void closeNow(boolean animate) {
         state = State.CLOSING;
-        if (animate) {
-            Animation hide = transition(1, 0, 0, slideY, 1, fromScale);
+        stopActiveAnimation();
+        if (animate && shouldAnimate()) {
+            Duration closeDuration = Duration.millis(Math.min(140, animationDuration.toMillis()));
+            double currentOpacity = rootPane.getOpacity();
+            double currentY = rootPane.getTranslateY();
+            double currentScale = rootPane.getScaleX();
+            Animation hide = transition(closeDuration, Interpolator.EASE_IN,
+                    currentOpacity, 0, currentY, slideY, currentScale, fromScale);
             hide.setOnFinished(e -> dialogStage.close());
+            activeAnimation = hide;
             hide.play();
         } else {
             dialogStage.close();
+        }
+    }
+
+    private void stopActiveAnimation() {
+        if (activeAnimation != null) {
+            activeAnimation.stop();
+            activeAnimation = null;
         }
     }
 
@@ -243,6 +362,7 @@ public abstract class AbstractFxDialog {
             return;
         }
         state = State.CLOSED;
+        stopActiveAnimation();
         try {
             guard.release();
             afterClosed();
@@ -254,40 +374,64 @@ public abstract class AbstractFxDialog {
         }
     }
 
-    private Animation transition(double fade0, double fade1, double y0, double y1, double scale0, double scale1) {
-        FadeTransition fade = new FadeTransition(ANIMATION_DURATION, rootPane);
+    private Animation transition(Duration duration, Interpolator interpolator,
+            double fade0, double fade1, double y0, double y1, double scale0, double scale1) {
+        FadeTransition fade = new FadeTransition(duration, rootPane);
         fade.setFromValue(fade0);
         fade.setToValue(fade1);
+        fade.setInterpolator(interpolator);
 
-        TranslateTransition translate = new TranslateTransition(ANIMATION_DURATION, rootPane);
+        TranslateTransition translate = new TranslateTransition(duration, rootPane);
         translate.setFromY(y0);
         translate.setToY(y1);
+        translate.setInterpolator(interpolator);
 
-        ScaleTransition scale = new ScaleTransition(ANIMATION_DURATION, rootPane);
+        ScaleTransition scale = new ScaleTransition(duration, rootPane);
         scale.setFromX(scale0);
         scale.setFromY(scale0);
         scale.setToX(scale1);
         scale.setToY(scale1);
+        scale.setInterpolator(interpolator);
 
         return new ParallelTransition(fade, translate, scale);
     }
 
-    private static Boolean darkMode() {
+    private void mirrorOwnerStylesheets(List<String> target) {
+        if (owner == null || owner.getScene() == null) {
+            return;
+        }
+        for (String stylesheet : owner.getScene().getStylesheets()) {
+            if (!target.contains(stylesheet)) {
+                target.add(stylesheet);
+            }
+        }
+    }
+
+    private Boolean resolveDarkMode() {
+        String darkClass = FxSettings.get().theme().darkStyleClass();
+        if (inheritOwnerTheme && owner != null && owner.getScene() != null) {
+            Parent ownerRoot = owner.getScene().getRoot();
+            if (ownerRoot != null) {
+                return ownerRoot.getStyleClass().contains(darkClass);
+            }
+        }
         return FxTheme.storedDarkMode();
     }
 
     private void applyDarkModeStyle() {
-        rootPane.getStyleClass().remove("dark-mode");
-        if (Boolean.TRUE.equals(darkMode())) {
-            rootPane.getStyleClass().add("dark-mode");
+        String darkClass = FxSettings.get().theme().darkStyleClass();
+        rootPane.getStyleClass().remove(darkClass);
+        if (Boolean.TRUE.equals(resolveDarkMode())) {
+            rootPane.getStyleClass().add(darkClass);
         }
     }
 
-    private static Paint ownerFill() {
-        Boolean dark = darkMode();
+    private Paint ownerFill() {
+        Boolean dark = resolveDarkMode();
         if (dark == null) {
             return null;
         }
-        return dark ? Color.BLACK : Color.WHITE;
+        FxSettings.Theme theme = FxSettings.get().theme();
+        return dark ? theme.darkFill() : theme.lightFill();
     }
 }

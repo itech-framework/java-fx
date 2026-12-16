@@ -40,6 +40,7 @@ for building rich desktop interfaces.
 
 ### Requirements
 - Java 17+
+- JavaFX 21 LTS (bundled transitively; compatible with Java 17 and Java 21)
 
 ### Installation
 Add to your project via Maven:

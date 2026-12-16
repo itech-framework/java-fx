@@ -36,7 +36,7 @@ final class OwnerEffectGuard {
     }
 
     static OwnerEffectGuard apply(Stage owner, double blurRadius, Paint fallbackFill) {
-        if (owner == null || blurRadius <= 0 || owner.getScene() == null) {
+        if (owner == null || blurRadius <= 0 || owner.getScene() == null || owner.getScene().getRoot() == null) {
             return none();
         }
         Scene scene = owner.getScene();

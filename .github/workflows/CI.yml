@@ -23,6 +23,9 @@ jobs:
             java: 21
           - os: windows-latest
             java: 17
+          - os: macos-latest
+            java: 17
+
     steps:
       - uses: actions/checkout@v4
 
@@ -37,8 +40,40 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
 
+      - name: Configure resilient Maven mirror and retry policy
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat <<'XML' > "$HOME/.m2/settings.xml"
+          <settings>
+            <profiles>
+              <profile>
+                <id>google-maven-central</id>
+                <repositories>
+                  <repository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>google-maven-central</activeProfile>
+            </activeProfiles>
+          </settings>
+          XML
+
       - name: Install core
-        run: mvn -B -ntp -f core/pom.xml install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
+        run: mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 -f core/pom.xml install -DskipTests -Dmaven.javadoc.skip=true -Dmaven.source.skip=true
 
       - name: Install display libraries
         if: runner.os == 'Linux'
@@ -46,10 +81,14 @@ jobs:
 
       - name: Build and test (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a mvn -B -ntp verify
+        run: xvfb-run -a mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify
         env:
           JAVA_TOOL_OPTIONS: -Dprism.order=sw
 
       - name: Build and test (Windows)
         if: runner.os == 'Windows'
-        run: mvn -B -ntp verify
+        run: mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify
+
+      - name: Build and test (macOS)
+        if: runner.os == 'macOS'
+        run: mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify -Dtest='!KeyboardOwnerPlacementTest'

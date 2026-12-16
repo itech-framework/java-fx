@@ -61,6 +61,10 @@ public final class FxSettings {
 	public record WindowFrame(boolean darkFrame) {
 	}
 
+	public record Dialog(boolean animated, long animationMillis, boolean blur, double blurRadius, double fromScale,
+			double slideY, boolean inheritOwnerTheme) {
+	}
+
 	private static final Map<String, String> OVERRIDES = new ConcurrentHashMap<>();
 	private static volatile FxSettings current;
 
@@ -79,10 +83,11 @@ public final class FxSettings {
 	private final Keyboard keyboard;
 
 	private final WindowFrame windowFrame;
+	private final Dialog dialog;
 
 	private FxSettings(App app, Theme theme, Preloader preloader, Router router, Components components,
 			Background background, Toast toast, Scroll scroll, Notification notification, Keyboard keyboard,
-			WindowFrame windowFrame) {
+			WindowFrame windowFrame, Dialog dialog) {
 		this.app = app;
 		this.theme = theme;
 		this.preloader = preloader;
@@ -94,6 +99,7 @@ public final class FxSettings {
 		this.notification = notification;
 		this.keyboard = keyboard;
 		this.windowFrame = windowFrame;
+		this.dialog = dialog;
 	}
 
 	public Keyboard keyboard() {
@@ -138,6 +144,10 @@ public final class FxSettings {
 	
 	public WindowFrame windowFrame() {
 		return windowFrame;
+	}
+
+	public Dialog dialog() {
+		return dialog;
 	}
 
 	public static FxSettings get() {
@@ -242,10 +252,16 @@ public final class FxSettings {
 		}
 		
 		WindowFrame windowFrame = new WindowFrame(in.bool("fx.window.dark-frame", false));
+		Dialog dialog = new Dialog(in.bool("fx.dialog.animated", true),
+				(long) in.number("fx.dialog.animation-ms", 180, 0, 2000), in.bool("fx.dialog.blur", true),
+				in.number("fx.dialog.blur-radius", 10.0, 0.0, 50.0),
+				in.number("fx.dialog.from-scale", 0.96, 0.5, 1.0),
+				in.number("fx.dialog.slide-y", 10.0, -200.0, 200.0),
+				in.bool("fx.dialog.inherit-owner-theme", true));
 
 		in.failOnErrors();
 		return new FxSettings(app, theme, preloader, router, components, background, toast, scroll, notification,
-				keyboard, windowFrame);
+				keyboard, windowFrame, dialog);
 	}
 
 	private static final class Reader {

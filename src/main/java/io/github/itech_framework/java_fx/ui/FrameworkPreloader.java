@@ -36,6 +36,7 @@ public class FrameworkPreloader extends Preloader {
     private ProgressBar progressBar;
     private Label messageLabel;
     private Timeline animation;
+    private boolean errorShown;
 
     @Override
     public void start(Stage primaryStage) throws Exception {
@@ -71,6 +72,7 @@ public class FrameworkPreloader extends Preloader {
 
         stage.setScene(scene);
         stage.show();
+        stage.centerOnScreen();
     }
 
     @Override
@@ -108,9 +110,12 @@ public class FrameworkPreloader extends Preloader {
         }
         progressBar.setProgress(0);
 
-        Button close = new Button("Close");
-        close.setOnAction(e -> Platform.exit());
-        root.getChildren().add(close);
+        if (!errorShown) {
+            errorShown = true;
+            Button close = new Button("Close");
+            close.setOnAction(e -> Platform.exit());
+            root.getChildren().add(close);
+        }
         return true;
     }
 

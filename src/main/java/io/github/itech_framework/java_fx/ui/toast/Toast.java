@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 import io.github.itech_framework.java_fx.utils.SVGUtil;
 import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.ParallelTransition;
 import javafx.animation.PauseTransition;
@@ -116,11 +117,13 @@ public class Toast {
     private Parent themeRoot;
     private ListChangeListener<String> themeListener;
     private String registeredKey;
+    private boolean hiding;
+    private boolean hidden;
     private boolean hiddenNotified;
 
     private static final Map<String, List<Toast>> activeToasts = new ConcurrentHashMap<>();
-    private static final Duration SHOW_ANIMATION_DURATION = Duration.millis(300);
-    private static final Duration HIDE_ANIMATION_DURATION = Duration.millis(200);
+    private static final Duration SHOW_ANIMATION_DURATION = Duration.millis(220);
+    private static final Duration HIDE_ANIMATION_DURATION = Duration.millis(160);
     private static final double TOAST_SPACING = 10;
 
     private double actualWidth;
@@ -144,6 +147,11 @@ public class Toast {
         popup.setHideOnEscape(false);
         popup.widthProperty().addListener((observable, previous, current) -> onPopupResized());
         popup.heightProperty().addListener((observable, previous, current) -> onPopupResized());
+        popup.setOnHidden(e -> {
+            hidden = true;
+            removeFromActiveToasts();
+            notifyHidden();
+        });
 
         boolean hasContent = config.getContent() != null;
         boolean hasHeader = !hasContent || config.getTitle() != null;
@@ -215,7 +223,6 @@ public class Toast {
         popup.getContent().add(rootPane);
         bindOwnerTheme();
         setupAnimations();
-        addToActiveToasts();
     }
 
     /**
@@ -405,44 +412,30 @@ public class Toast {
      * Creates the show and hide animations and the auto-hide timer.
      * Top positions slide in from above, bottom positions from below, others only fade.
      */
+    private double slideOffsetY() {
+        if (config.getPosition().isTop()) {
+            return -14;
+        }
+        if (config.getPosition().isBottom()) {
+            return 14;
+        }
+        return 0;
+    }
+
     private void setupAnimations() {
+        double offsetY = slideOffsetY();
+
         FadeTransition fadeIn = new FadeTransition(SHOW_ANIMATION_DURATION, rootPane);
         fadeIn.setFromValue(0);
         fadeIn.setToValue(1);
+        fadeIn.setInterpolator(Interpolator.EASE_OUT);
 
         TranslateTransition translateIn = new TranslateTransition(SHOW_ANIMATION_DURATION, rootPane);
-        if (config.getPosition().isTop()) {
-            translateIn.setFromY(-20);
-            translateIn.setToY(0);
-        } else if (config.getPosition().isBottom()) {
-            translateIn.setFromY(20);
-            translateIn.setToY(0);
-        } else {
-            translateIn.setFromY(0);
-            translateIn.setToY(0);
-        }
+        translateIn.setFromY(offsetY);
+        translateIn.setToY(0);
+        translateIn.setInterpolator(Interpolator.EASE_OUT);
 
         showAnimation = new ParallelTransition(fadeIn, translateIn);
-
-        FadeTransition fadeOut = new FadeTransition(HIDE_ANIMATION_DURATION, rootPane);
-        fadeOut.setFromValue(1);
-        fadeOut.setToValue(0);
-
-        TranslateTransition translateOut = new TranslateTransition(HIDE_ANIMATION_DURATION, rootPane);
-        if (config.getPosition().isTop()) {
-            translateOut.setFromY(0);
-            translateOut.setToY(-20);
-        } else if (config.getPosition().isBottom()) {
-            translateOut.setFromY(0);
-            translateOut.setToY(20);
-        }
-
-        hideAnimation = new ParallelTransition(fadeOut, translateOut);
-        hideAnimation.setOnFinished(e -> {
-            removeFromActiveToasts();
-            popup.hide();
-            notifyHidden();
-        });
 
         if (config.isAutoHide()) {
             autoHideTimeline = new Timeline(new KeyFrame(
@@ -451,6 +444,27 @@ public class Toast {
             ));
             autoHideTimeline.setCycleCount(1);
         }
+    }
+
+    private ParallelTransition createHideAnimation() {
+        FadeTransition fadeOut = new FadeTransition(HIDE_ANIMATION_DURATION, rootPane);
+        fadeOut.setFromValue(rootPane.getOpacity());
+        fadeOut.setToValue(0);
+        fadeOut.setInterpolator(Interpolator.EASE_IN);
+
+        TranslateTransition translateOut = new TranslateTransition(HIDE_ANIMATION_DURATION, rootPane);
+        translateOut.setFromY(rootPane.getTranslateY());
+        translateOut.setToY(slideOffsetY());
+        translateOut.setInterpolator(Interpolator.EASE_IN);
+
+        ParallelTransition anim = new ParallelTransition(fadeOut, translateOut);
+        anim.setOnFinished(e -> {
+            hidden = true;
+            removeFromActiveToasts();
+            popup.hide();
+            notifyHidden();
+        });
+        return anim;
     }
 
     /**
@@ -473,6 +487,9 @@ public class Toast {
      * The key is remembered so the toast can always be removed from the stack it joined.
      */
     private void addToActiveToasts() {
+        if (registeredKey != null) {
+            return;
+        }
         registeredKey = stackKey();
         activeToasts.computeIfAbsent(registeredKey, k -> new CopyOnWriteArrayList<>()).add(this);
         adjustToastPositions(registeredKey);
@@ -566,10 +583,19 @@ public class Toast {
      */
     private Screen getCurrentScreen() {
         if (owner != null) {
+            double cx = owner.getX() + Math.max(0, owner.getWidth()) / 2;
+            double cy = owner.getY() + Math.max(0, owner.getHeight()) / 2;
             for (Screen screen : Screen.getScreens()) {
-                if (screen.getBounds().contains(owner.getX(), owner.getY())) {
+                if (screen.getBounds().contains(cx, cy)) {
                     return screen;
                 }
+            }
+            List<Screen> overlapping = Screen.getScreensForRectangle(
+                owner.getX(), owner.getY(),
+                Math.max(1, owner.getWidth()), Math.max(1, owner.getHeight())
+            );
+            if (!overlapping.isEmpty()) {
+                return overlapping.get(0);
             }
         }
         return Screen.getPrimary();
@@ -662,14 +688,17 @@ public class Toast {
     
     public void show() {
         Platform.runLater(() -> {
-            if (popup.isShowing()) return;
+            if (hiding || hidden || popup.isShowing()) return;
 
+            addToActiveToasts();
             rootPane.setOpacity(0);
+            rootPane.setTranslateY(slideOffsetY());
             popup.show(owner, 0, 0);
             measure();
             adjustToastPositions(registeredKey);
 
             Platform.runLater(() -> {
+                if (hiding || hidden || !popup.isShowing()) return;
                 refresh();
                 showAnimation.play();
                 if (config.isAutoHide() && autoHideTimeline != null) {
@@ -681,14 +710,17 @@ public class Toast {
 
     public void showImmediately() {
         Platform.runLater(() -> {
-            if (popup.isShowing()) return;
+            if (hiding || hidden || popup.isShowing()) return;
 
+            addToActiveToasts();
             rootPane.setOpacity(0);
+            rootPane.setTranslateY(0);
             popup.show(owner, 0, 0);
             measure();
             adjustToastPositions(registeredKey);
 
             Platform.runLater(() -> {
+                if (hiding || hidden || !popup.isShowing()) return;
                 refresh();
                 rootPane.setOpacity(1);
                 if (config.isAutoHide() && autoHideTimeline != null) {
@@ -704,21 +736,42 @@ public class Toast {
      */
     public void hide() {
         Platform.runLater(() -> {
+            if (hiding || hidden) {
+                return;
+            }
+            hiding = true;
             if (autoHideTimeline != null) {
                 autoHideTimeline.stop();
             }
+            if (showAnimation != null) {
+                showAnimation.stop();
+            }
+            if (!popup.isShowing()) {
+                hidden = true;
+                removeFromActiveToasts();
+                notifyHidden();
+                return;
+            }
+            hideAnimation = createHideAnimation();
             hideAnimation.play();
         });
     }
-
 
     /**
      * Hides the toast instantly without animation.
      */
     public void hideImmediately() {
         Platform.runLater(() -> {
+            hiding = true;
+            hidden = true;
             if (autoHideTimeline != null) {
                 autoHideTimeline.stop();
+            }
+            if (showAnimation != null) {
+                showAnimation.stop();
+            }
+            if (hideAnimation != null) {
+                hideAnimation.stop();
             }
             removeFromActiveToasts();
             popup.hide();
@@ -765,9 +818,15 @@ public class Toast {
      * @param newPosition the new position
      */
     public void changePosition(ToastPosition newPosition) {
-        removeFromActiveToasts();
-        config.position(newPosition);
-        addToActiveToasts();
+        Platform.runLater(() -> {
+            boolean wasRegistered = registeredKey != null;
+            removeFromActiveToasts();
+            config.position(newPosition);
+            setupAnimations();
+            if (wasRegistered && !hidden) {
+                addToActiveToasts();
+            }
+        });
     }
 
     /**

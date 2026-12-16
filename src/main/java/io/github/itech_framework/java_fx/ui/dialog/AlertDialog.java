@@ -13,6 +13,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
@@ -23,36 +24,39 @@ public class AlertDialog extends AbstractFxDialog {
 
     private final VBox content = new VBox(15);
     private final HBox buttonContainer = new HBox(10);
+    private final Label messageLabel;
     private volatile Runnable onClose;
 
     private AlertDialog(Level level, String title, String message, Stage owner, Runnable onClose) {
-    	super(owner, 0);
-    	this.onClose = onClose;
-
-    	content.setPadding(new Insets(20));
-    	content.getStyleClass().addAll("alert-container", "alert-" + level.name().toLowerCase(Locale.ROOT));
+        super(owner, 0);
+        Level effectiveLevel = level != null ? level : Level.INFO;
         this.onClose = onClose;
 
         content.setPadding(new Insets(20));
-        content.getStyleClass().add("alert-container");
+        content.getStyleClass().addAll("alert-container", "alert-" + effectiveLevel.name().toLowerCase(Locale.ROOT));
 
-        Node icon = SVGUtil.getIcon(level.svgPath, Color.web(level.color), 24, 24);
+        Node icon = SVGUtil.getIcon(effectiveLevel.svgPath, Color.web(effectiveLevel.color), 24, 24);
         icon.getStyleClass().add("alert-icon");
 
-        Label titleLabel = new Label(title != null ? title : level.title);
+        Label titleLabel = new Label(title != null ? title : effectiveLevel.title);
         titleLabel.getStyleClass().add("alert-title");
 
         HBox header = new HBox(10, icon, titleLabel);
         header.setAlignment(Pos.CENTER_LEFT);
 
-        Label messageLabel = new Label(message);
+        messageLabel = new Label(message != null ? message : "");
         messageLabel.getStyleClass().add("alert-message");
         messageLabel.setWrapText(true);
         messageLabel.setMaxWidth(400);
+        messageLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         buttonContainer.setAlignment(Pos.CENTER_RIGHT);
 
-        content.getChildren().addAll(header, messageLabel, buttonContainer);
+        content.getChildren().add(header);
+        if (message != null && !message.isEmpty()) {
+            content.getChildren().add(messageLabel);
+        }
+        content.getChildren().add(buttonContainer);
         rootPane.getChildren().add(content);
     }
 
@@ -107,6 +111,9 @@ public class AlertDialog extends AbstractFxDialog {
         private Double minHeight;
         private Double maxWidth;
         private Double maxHeight;
+        private Boolean animated;
+        private Double blurRadius;
+        private Boolean closeOnEscape;
         private Runnable onClose;
 
         public AlertDialogBuilder level(Level level) {
@@ -181,13 +188,28 @@ public class AlertDialog extends AbstractFxDialog {
             return this;
         }
 
+        public AlertDialogBuilder animated(boolean animated) {
+            this.animated = animated;
+            return this;
+        }
+
+        public AlertDialogBuilder blurRadius(double blurRadius) {
+            this.blurRadius = blurRadius;
+            return this;
+        }
+
+        public AlertDialogBuilder closeOnEscape(boolean closeOnEscape) {
+            this.closeOnEscape = closeOnEscape;
+            return this;
+        }
+
         public AlertDialogBuilder onClose(Runnable onClose) {
             this.onClose = onClose;
             return this;
         }
 
         public AlertDialog build() {
-            AlertDialog created = FxThread.call(() -> {
+            return FxThread.call(() -> {
                 AlertDialog previous = CURRENT.get();
                 if (previous != null) {
                     previous.closeImmediately();
@@ -196,21 +218,32 @@ public class AlertDialog extends AbstractFxDialog {
                 AlertDialog d = new AlertDialog(level, title, message, owner, onClose);
                 this.dialog = d;
 
+                if (animated != null) {
+                    d.setAnimated(animated);
+                }
+                if (blurRadius != null) {
+                    d.setBlurRadius(blurRadius);
+                }
+                if (closeOnEscape != null) {
+                    d.setCloseOnEscape(closeOnEscape);
+                }
+
                 if (minWidth != null) {
                     d.rootPane.setMinWidth(minWidth);
-                    d.content.setMinWidth(minWidth - 30);
+                    d.content.setMinWidth(Math.max(0, minWidth - 36));
                 }
                 if (minHeight != null) {
                     d.rootPane.setMinHeight(minHeight);
-                    d.content.setMinHeight(minHeight - 30);
+                    d.content.setMinHeight(Math.max(0, minHeight - 36));
                 }
                 if (maxWidth != null) {
                     d.rootPane.setMaxWidth(maxWidth);
-                    d.content.setMaxWidth(maxWidth - 30);
+                    d.content.setMaxWidth(Math.max(0, maxWidth - 36));
+                    d.messageLabel.setMaxWidth(Math.max(200, maxWidth - 76));
                 }
                 if (maxHeight != null) {
                     d.rootPane.setMaxHeight(maxHeight);
-                    d.content.setMaxHeight(maxHeight - 30);
+                    d.content.setMaxHeight(Math.max(0, maxHeight - 36));
                 }
 
                 if (buttons.isEmpty()) {
@@ -225,7 +258,6 @@ public class AlertDialog extends AbstractFxDialog {
                 d.applyFonts(customFonts);
                 return d;
             });
-            return created;
         }
 
         private Button actionButton(String text, String styleClass, Runnable action) {
